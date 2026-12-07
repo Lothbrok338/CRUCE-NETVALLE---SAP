@@ -98,7 +98,7 @@ def filas_sap(incluir_errores=True):
     return f
 
 
-def crear_archivos(directorio: Path, incluir_incompletas: bool = True):
+def crear_archivos(directorio: Path, incluir_incompletas: bool = True, incluir_anuladas_a_revisar: bool = True):
     """Crea CRUCE.xlsx (RESUMEN_CRUCE/NETVALLE/SIAT) y SAP.xlsx. Devuelve (ruta_cruce, ruta_sap)."""
     directorio = Path(directorio)
     net = pd.DataFrame(
@@ -107,8 +107,8 @@ def crear_archivos(directorio: Path, incluir_incompletas: bool = True):
                 "PUNTO DE EMISIÓN": p, "Nº DE FACTURA": fa, "FECHA": FECHA,
                 "TOTAL FACTURA (A)": t, "DÉBITO FISCAL": d, "ESTADO": e,
             }
-            for p, fa, e, t, d, _ in NETVALLE
-            if incluir_incompletas or e != "I"
+            for p, fa, e, t, d, r in NETVALLE
+            if (incluir_incompletas or e != "I") and (incluir_anuladas_a_revisar or e != "A" or "REVISAR" not in r)
         ]
     )
     resumen_cruce = pd.DataFrame(

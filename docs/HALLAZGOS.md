@@ -10,7 +10,7 @@ original**: ningún hallazgo se corrigió. Las decisiones marcadas **PENDIENTE**
 | 3 | Código calculado y no exportado | "Lo más lógico" | **Resuelto**: eliminado (`resumen`, `determinar_dictamen`, `observaciones`, `construir_sap_sin_netvalle`) |
 | 4 | Escapes en regex | OK | **Sin cambio** |
 | 5 | Dependencias de Colab | n/a | **Resuelto** |
-| 6 | Anuladas/incompletas "REVISAR" no se exportan | Incompletas SÍ a OBSERVACIONES; anuladas se ignoran siempre | **Resuelto** |
+| 6 | Anuladas/incompletas "REVISAR" no se exportan | Incompletas con monto y anuladas con REVISAR SÍ van a OBSERVACIONES | **Resuelto** |
 | 7 | Encabezados sin color en el Excel | Corregir | **Resuelto** |
 | 8 | *(nuevo)* `QUÉ PASÓ` no refleja el motivo real | Poner el motivo real | **Resuelto** |
 
@@ -68,7 +68,9 @@ mantener paridad. **Verificar contra un Excel real del original;** si lo quieres
 ## Cambios aplicados respecto al original (por decisión del usuario)
 - Hallazgo 2/3: `core/` ya no contiene `construir_sap_sin_netvalle`, `determinar_dictamen` ni las tablas no exportadas.
 - Hallazgo 6: las facturas con estado incompleto o no reconocido entran a OBSERVACIONES con motivo
-  "Factura INCOMPLETA en NETVALLE" (texto nuevo; no existía en el original). Las anuladas nunca se observan.
+  "Factura INCOMPLETA en NETVALLE" (texto nuevo; no existía en el original). Las anuladas con resultado REVISAR (sin reverso, reverso sin original, souvenir) también entran, con el
+  texto "Factura ANULADA en NETVALLE… pero SAP tiene IVA/IT sin el reverso completo" (caso real: factura 9982).
+  Las anuladas correctas (revertidas o sin movimiento) siguen sin observarse.
   Esto cambia el conteo de "FACTURAS PARA REVISAR" y el resultado general cuando hay incompletas.
 - Hallazgo 7: los encabezados se escriben con el color de cada hoja (azul 1F4E78, rojo C00000, celeste 5B9BD5), letra blanca.
 - `scripts/extraer_core.py` se eliminó: `core/` ya no es una copia exacta del original.

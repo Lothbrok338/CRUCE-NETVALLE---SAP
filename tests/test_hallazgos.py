@@ -77,15 +77,24 @@ def test_h5_core_sin_dependencias_de_colab_ni_web():
         assert "!pip" not in archivo.read_text(encoding="utf-8")
 
 
-def test_h6_incompletas_van_a_observaciones_y_anuladas_se_ignoran(res):
+def test_h6_incompletas_y_anuladas_a_revisar_van_a_observaciones(res):
     obs = res.observaciones
     # incompleta (4001): observada con motivo propio
     fila = obs[obs["FACTURA"] == "4001"].iloc[0]
     assert fila["QUÉ PASÓ"] == "Factura INCOMPLETA en NETVALLE"
     assert "incompleto" in fila["QUÉ REVISAR"]
-    # anuladas con REVISAR (3003, 3004, 3005, 3006, 3008): nunca se observan
-    assert not ({"3003", "3004", "3005", "3006", "3008"} & set(obs["FACTURA"]))
-    assert len(obs) == 13 and res.pendientes_sap == 13
+    # anuladas con REVISAR (3003, 3004, 3005, 3006, 3008): ahora SÍ se observan (decisión del usuario)
+    assert {"3003", "3004", "3005", "3006", "3008"} <= set(obs["FACTURA"])
+    # anuladas correctas (3001, 3002, 3007) siguen sin observarse
+    assert not ({"3001", "3002", "3007"} & set(obs["FACTURA"]))
+    assert len(obs) == 18 and res.pendientes_sap == 18
+
+
+def test_anulada_sin_reverso_explica_que_sap_conserva_el_impuesto(res):
+    fila = res.observaciones.set_index("FACTURA").loc["3003"]
+    assert fila["QUÉ PASÓ"] == "ANULADA SIN REVERSO IVA - REVISAR"
+    assert "ANULADA en NETVALLE" in fila["QUÉ REVISAR"] and "reverso" in fila["QUÉ REVISAR"]
+    assert fila["IVA SAP Bs"] == 13.0 and fila["ASIENTO SAP"]
 
 
 def test_h7_encabezados_con_color_por_hoja(archivos_sinteticos, tmp_path):
