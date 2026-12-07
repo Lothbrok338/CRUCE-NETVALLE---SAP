@@ -16,7 +16,10 @@ export interface ResumenSap {
   detallePendientes: string | null;
 }
 
-const buscar = (tarjetas: Tarjeta[], control: string) => tarjetas.find((t) => t.control === control);
+/** La API manda "NETVALLE vs SAP" (con "vs" en minúscula); la pantalla lo muestra en mayúsculas solo por estilo. */
+const norm = (s: string) => s.trim().toUpperCase();
+const esSiat = (t: Tarjeta) => CONTROLES_SIAT.includes(norm(t.control));
+const buscar = (tarjetas: Tarjeta[], control: string) => tarjetas.find((t) => norm(t.control) === control);
 
 /**
  * Responde a la pregunta del control: ¿todo lo que está en NETVALLE se cargó en SAP?
@@ -43,7 +46,7 @@ export function resumirSap(tarjetas: Tarjeta[]): ResumenSap | null {
 /** Separa las tarjetas del SIAT (se muestran plegadas) del resto. */
 export function separarTarjetas(tarjetas: Tarjeta[]) {
   return {
-    principales: tarjetas.filter((t) => !CONTROLES_SIAT.includes(t.control)),
-    siat: tarjetas.filter((t) => CONTROLES_SIAT.includes(t.control)),
+    principales: tarjetas.filter((t) => !esSiat(t)),
+    siat: tarjetas.filter(esSiat),
   };
 }

@@ -7,8 +7,9 @@ const t = (control: string, resultado: string, cantidad: number | null, total: n
 
 const tarjetas = (pendientes: number): Tarjeta[] => [
   t("RESULTADO GENERAL", "REVISAR", 16137, 22451862.06),
-  t("NETVALLE VS SIAT", "REVISAR IMPORTES", 16137, 22451862.06),
-  t("NETVALLE VS SAP", pendientes ? `REVISAR ${pendientes} CASO(S)` : "TODO CUADRA", 16116, 22451101.93),
+  // Nombres tal como los manda la API (core/control.py): "vs" en minúscula.
+  t("NETVALLE vs SIAT", "REVISAR IMPORTES", 16137, 22451862.06),
+  t("NETVALLE vs SAP", pendientes ? `REVISAR ${pendientes} CASO(S)` : "TODO CUADRA", 16116, 22451101.93),
   t("FACTURAS PARA REVISAR", pendientes ? `REVISAR ${pendientes} CASO(S)` : "SIN PENDIENTES", pendientes, pendientes ? 760.13 : 0,
     pendientes ? "Queda 1 caso para revisar: factura 123 (SFC103)." : "No quedan diferencias."),
   t("AJUSTES SAP NEUTRALIZADOS", "INFORMATIVO", 0),
@@ -34,14 +35,14 @@ describe("resumirSap", () => {
   });
 
   it("sin tarjeta NETVALLE VS SAP devuelve null (vista completa de respaldo)", () => {
-    expect(resumirSap(tarjetas(0).filter((x) => x.control !== "NETVALLE VS SAP"))).toBeNull();
+    expect(resumirSap(tarjetas(0).filter((x) => x.control !== "NETVALLE vs SAP"))).toBeNull();
   });
 });
 
 describe("separarTarjetas", () => {
   it("manda RESULTADO GENERAL y NETVALLE VS SIAT al bloque plegado", () => {
     const { principales, siat } = separarTarjetas(tarjetas(0));
-    expect(siat.map((x) => x.control)).toEqual(["RESULTADO GENERAL", "NETVALLE VS SIAT"]);
-    expect(principales.map((x) => x.control)).toEqual(["NETVALLE VS SAP", "FACTURAS PARA REVISAR", "AJUSTES SAP NEUTRALIZADOS", "LIBROS EXENTOS"]);
+    expect(siat.map((x) => x.control)).toEqual(["RESULTADO GENERAL", "NETVALLE vs SIAT"]);
+    expect(principales.map((x) => x.control)).toEqual(["NETVALLE vs SAP", "FACTURAS PARA REVISAR", "AJUSTES SAP NEUTRALIZADOS", "LIBROS EXENTOS"]);
   });
 });
