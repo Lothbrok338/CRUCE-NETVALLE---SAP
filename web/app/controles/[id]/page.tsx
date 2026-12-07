@@ -65,7 +65,7 @@ function ResultadoSap({ id, expira, sap, tarjetas }: { id: string; expira: numbe
         />
         <Cifra titulo="Libros exentos (no requieren carga)" valor={entero(sap.exentos)} />
       </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {principales.map((t) => <TarjetaIndicador key={t.control} t={t} />)}
       </div>
       {siat.length > 0 && (
