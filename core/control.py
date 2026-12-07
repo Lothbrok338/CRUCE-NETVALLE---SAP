@@ -408,8 +408,16 @@ def generar_control(netvalle_archivo, sap_archivos, archivo_salida=None):
     # ------------------------------------------------------------
     # Incompletas con total 0 no afectan impuestos: no se observan (decisión del usuario).
     incompletas_con_monto = incompletas_mask & net["_TOTAL"].abs().gt(TOLERANCIA)
+    # Una incompleta NO debería pasar a SAP: si tiene IVA/IT cargado (aunque su total sea 0) también se observa.
+    incompletas_en_sap = incompletas_mask & (
+        net["_IVA_CANT_ORIGINAL"].fillna(0).gt(0) | net["_IT_CANT_ORIGINAL"].fillna(0).gt(0)
+    )
 
-    observables = net.loc[(validas | incompletas_con_monto) & observaciones_mask].copy()
+    # Decisión del usuario: una anulada que sigue con IVA/IT en SAP sin reverso (o con reverso sin
+    # original) es un pendiente real de SAP, así que también se observa. Antes quedaba oculta.
+    anuladas = net["_ESTADO"].eq("A")
+
+    observables = net.loc[(validas | incompletas_con_monto | incompletas_en_sap | anuladas) & observaciones_mask].copy()
 
     casos = {}
 
@@ -428,6 +436,8 @@ def generar_control(netvalle_archivo, sap_archivos, archivo_salida=None):
                 "total": float(n["_TOTAL"]),
                 "motivos": set(),
                 "incompleta": False,
+                "anulada": False,
+                "sap_orig": {"iva": [], "it": [], "asientos": []},
                 "sap": [],
                 "iva": (
                     float(n["_IVA_ESPERADO"])
@@ -445,6 +455,16 @@ def generar_control(netvalle_archivo, sap_archivos, archivo_salida=None):
         caso["motivos"].add(str(n["_RESULTADO"]))
 
         if n["_ESTADO"] != "V":
+            # lo que SAP tiene cargado con la llave de esta factura (anulada o incompleta)
+            for clave, col in (("iva", "_IVA_MONTO"), ("it", "_IT_MONTO")):
+                if pd.notna(n[col]):
+                    caso["sap_orig"][clave].append(float(n[col]))
+            for col in ("_IVA_ASIENTOS", "_IT_ASIENTOS"):
+                if pd.notna(n[col]) and str(n[col]).strip():
+                    caso["sap_orig"]["asientos"].append(str(n[col]))
+        if n["_ESTADO"] == "A":
+            caso["anulada"] = True
+        elif n["_ESTADO"] != "V":
             caso["incompleta"] = True
 
     # ------------------------------------------------------------
@@ -566,14 +586,46 @@ def generar_control(netvalle_archivo, sap_archivos, archivo_salida=None):
         iva_sap = None
         it_sap = None
 
-        if c["incompleta"]:
-            motivo = "Factura INCOMPLETA en NETVALLE"
+        if c["anulada"]:
+            motivo = " / ".join(sorted(c["motivos"]))
+            iva_sap = round(sum(c["sap_orig"]["iva"]), 2) or None
+            it_sap = round(sum(c["sap_orig"]["it"]), 2) or None
+            sap_asientos = sorted({a for t in c["sap_orig"]["asientos"] for a in t.split(", ") if a})
 
-            detalle = (
-                f"Factura NETVALLE de Bs {c['total']:,.2f}, "
-                f"fecha {fecha_net}, con estado incompleto o no reconocido. "
-                f"Completar o regularizar el registro en NETVALLE."
+            en_sap = " e ".join(
+                f"{nombre} Bs {valor:,.2f}"
+                for nombre, valor in (("IVA", iva_sap), ("IT", it_sap))
+                if valor
             )
+            detalle = (
+                f"Factura ANULADA en NETVALLE (fecha {fecha_net}), pero SAP tiene "
+                f"{en_sap or 'partidas tributarias'} sin el reverso completo. "
+                f"Registrar el asiento de reverso en SAP o confirmar la anulación."
+            )
+
+        elif c["incompleta"]:
+            motivo = "Factura INCOMPLETA en NETVALLE"
+            iva_inc = round(sum(c["sap_orig"]["iva"]), 2)
+            it_inc = round(sum(c["sap_orig"]["it"]), 2)
+
+            if iva_inc or it_inc or c["sap_orig"]["asientos"]:
+                iva_sap, it_sap = iva_inc or None, it_inc or None
+                sap_asientos = sorted({a for t in c["sap_orig"]["asientos"] for a in t.split(", ") if a})
+                en_sap = " e ".join(
+                    f"{nombre} Bs {valor:,.2f}" for nombre, valor in (("IVA", iva_inc), ("IT", it_inc)) if valor
+                )
+                motivo += " - PASÓ A SAP"
+                detalle = (
+                    f"Factura NETVALLE incompleta (fecha {fecha_net}) que SÍ pasó a SAP con "
+                    f"{en_sap or 'partidas tributarias'}. No debería tener carga: revertirla en SAP "
+                    f"o completar la factura en NETVALLE."
+                )
+            else:
+                detalle = (
+                    f"Factura NETVALLE de Bs {c['total']:,.2f}, "
+                    f"fecha {fecha_net}, con estado incompleto o no reconocido. "
+                    f"Completar o regularizar el registro en NETVALLE."
+                )
 
         elif c["sap"]:
             montos_iva = [

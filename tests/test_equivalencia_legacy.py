@@ -1,7 +1,7 @@
 """Equivalencia core/ vs código original de Colab (legacy/), con datos sintéticos.
 
-Diferencias deliberadas (decisiones del usuario, docs/HALLAZGOS.md): las facturas INCOMPLETAS ahora van a
-OBSERVACIONES, y los errores de lectura SAP también (por eso este dataset no incluye ni unas ni otros) los encabezados del Excel ahora llevan color y QUÉ PASÓ muestra el motivo real.
+Diferencias deliberadas (decisiones del usuario, docs/HALLAZGOS.md): las facturas INCOMPLETAS y las ANULADAS
+con REVISAR (anulada sin reverso, etc.) ahora van a OBSERVACIONES, y los errores de lectura SAP también (por eso este dataset no incluye ninguno de ellos) los encabezados del Excel ahora llevan color y QUÉ PASÓ muestra el motivo real.
 
 El original se ejecuta con módulos de Colab simulados y sin modificarse. Se comparan celda por celda
 las cuatro hojas y los formatos básicos del Excel generado por ambos.
@@ -20,7 +20,7 @@ HOJAS = ["RESUMEN_EJECUTIVO", "OBSERVACIONES", "NETVALLE", "SAP"]
 @pytest.fixture(scope="module")
 def excels(tmp_path_factory):
     carpeta = tmp_path_factory.mktemp("equiv")
-    cruce, sap = crear_archivos(carpeta, incluir_incompletas=False)
+    cruce, sap = crear_archivos(carpeta, incluir_incompletas=False, incluir_anuladas_a_revisar=False)
     legacy = cargar_legacy()
     ruta_legacy = carpeta / "legacy.xlsx"
     legacy["ARCHIVO_FINAL"] = str(ruta_legacy)

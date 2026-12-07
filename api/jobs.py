@@ -19,6 +19,7 @@ import pandas as pd
 
 from core.constantes import ARCHIVO_FINAL
 from core.control import generar_control
+from core.excel_simple import escribir_excel_simple
 
 logger = logging.getLogger("api.jobs")
 
@@ -136,7 +137,8 @@ class JobManager:
         job.estado = PROCESANDO
         try:
             salida = job.directorio / ARCHIVO_FINAL
-            resultado = generar_control(job.netvalle, job.sap, archivo_salida=str(salida))
+            resultado = generar_control(job.netvalle, job.sap)
+            escribir_excel_simple(resultado, str(salida))
             job.resumen = construir_resumen(resultado)
             job.observaciones = resultado.observaciones.reset_index(drop=True)
             job.excel = salida
