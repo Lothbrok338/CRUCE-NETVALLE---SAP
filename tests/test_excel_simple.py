@@ -18,7 +18,7 @@ def libro(archivos_sinteticos, tmp_path_factory):
 
 def test_hojas_en_orden_y_sin_siat(libro):
     _, ruta, wb = libro
-    assert wb.sheetnames == ["RESUMEN", "OBSERVACIONES", "NETVALLE", "SAP"]
+    assert wb.sheetnames == ["RESUMEN", "OBSERVACIONES", "INCOMPLETAS", "NETVALLE", "SAP"]
     texto = " ".join(str(c.value) for fila in wb["RESUMEN"].iter_rows() for c in fila if c.value is not None).upper()
     assert "SIAT" not in texto and "RESULTADO GENERAL" not in texto
 
@@ -91,3 +91,34 @@ def test_sin_observaciones_muestra_mensaje_verde(archivos_sinteticos, tmp_path):
     escribir_excel_simple(r, str(ruta))
     ws = load_workbook(ruta)["OBSERVACIONES"]
     assert "Sin observaciones" in str(ws["A2"].value)
+
+
+def test_incompletas_dicen_si_pasaron_a_sap_y_donde_ubicarlas(libro):
+    _, ruta, _ = libro
+    inc = pd.read_excel(ruta, sheet_name="INCOMPLETAS", dtype=object, keep_default_na=False)
+    assert list(inc.columns) == ["PUNTO DE EMISIÓN", "Nº DE FACTURA", "FECHA", "ESTADO", "TOTAL FACTURA (A)",
+                                 "¿PASÓ A SAP?", "IVA SAP Bs", "IT SAP Bs", "ASIENTO SAP", "FECHA EN SAP", "QUÉ HACER"]
+    por_factura = inc.set_index(inc["Nº DE FACTURA"].astype(str))
+    # 4003 es incompleta y SÍ pasó: va primero, con monto y asiento para ubicarla
+    assert inc.iloc[0]["Nº DE FACTURA"] == 4003 and inc.iloc[0]["¿PASÓ A SAP?"] == "SÍ"
+    fila = por_factura.loc["4003"]
+    assert fila["IVA SAP Bs"] == 13.0 and fila["IT SAP Bs"] == 1.5 and "A4003" in fila["ASIENTO SAP"]
+    assert "No debería estar en SAP" in fila["QUÉ HACER"]
+    # 4001 y 4002 no pasaron
+    for f in ("4001", "4002"):
+        assert por_factura.loc[f, "¿PASÓ A SAP?"] == "NO" and por_factura.loc[f, "ASIENTO SAP"] == ""
+
+
+def test_resumen_informa_incompletas_y_cuantas_pasaron(libro):
+    _, _, wb = libro
+    ws = wb["RESUMEN"]
+    filas = {str(ws.cell(f, 1).value).strip(): ws.cell(f, 2).value for f in range(8, 20) if ws.cell(f, 1).value}
+    assert filas["Facturas incompletas (no deben pasar a SAP) · hoja INCOMPLETAS"] == 3
+    assert filas["de ellas, pasaron a SAP"] == 1
+
+
+def test_netvalle_no_pinta_de_verde_las_filas_correctas(libro):
+    _, _, wb = libro
+    reglas = wb["NETVALLE"].conditional_formatting
+    colores = {r.dxf.fill.bgColor.rgb for cf in reglas for r in cf.rules if r.dxf and r.dxf.fill}
+    assert not any(str(c).upper().endswith("E2F0D9") for c in colores)

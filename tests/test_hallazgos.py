@@ -87,7 +87,16 @@ def test_h6_incompletas_y_anuladas_a_revisar_van_a_observaciones(res):
     assert {"3003", "3004", "3005", "3006", "3008"} <= set(obs["FACTURA"])
     # anuladas correctas (3001, 3002, 3007) siguen sin observarse
     assert not ({"3001", "3002", "3007"} & set(obs["FACTURA"]))
-    assert len(obs) == 18 and res.pendientes_sap == 18
+    assert len(obs) == 19 and res.pendientes_sap == 19
+
+
+def test_incompleta_que_paso_a_sap_se_observa_aunque_su_total_sea_cero(res):
+    obs = res.observaciones.set_index("FACTURA")
+    fila = obs.loc["4003"]
+    assert fila["QUÉ PASÓ"] == "Factura INCOMPLETA en NETVALLE - PASÓ A SAP"
+    assert "SÍ pasó a SAP" in fila["QUÉ REVISAR"] and "No debería tener carga" in fila["QUÉ REVISAR"]
+    assert fila["IVA SAP Bs"] == 13.0 and fila["IT SAP Bs"] == 1.5 and "A4003" in fila["ASIENTO SAP"]
+    assert "4002" not in obs.index  # la incompleta total 0 que NO pasó a SAP sigue sin observarse
 
 
 def test_anulada_sin_reverso_explica_que_sap_conserva_el_impuesto(res):

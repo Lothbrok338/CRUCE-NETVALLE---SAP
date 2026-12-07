@@ -73,6 +73,57 @@ def _marcar_para_revisar(netvalle: pd.DataFrame, observaciones: pd.DataFrame) ->
     return nv
 
 
+COLUMNAS_INCOMPLETAS = [
+    "PUNTO DE EMISIÓN", "Nº DE FACTURA", "FECHA", "ESTADO", "TOTAL FACTURA (A)", "¿PASÓ A SAP?",
+    "IVA SAP Bs", "IT SAP Bs", "ASIENTO SAP", "FECHA EN SAP", "QUÉ HACER",
+]
+
+
+def _incompletas(netvalle: pd.DataFrame, sap: pd.DataFrame) -> pd.DataFrame:
+    """Facturas con estado distinto de V/A y si llegaron a SAP (por llave exacta o por punto + nº de factura)."""
+    if "ESTADO" not in netvalle.columns:
+        return pd.DataFrame(columns=COLUMNAS_INCOMPLETAS)
+    inc = netvalle[~netvalle["ESTADO"].astype(str).str.strip().str.upper().isin(["V", "A"])]
+    tiene_sap = not sap.empty and {"LLAVE CONTROL", "PUNTO NORMALIZADO", "FACTURA EXTRAÍDA"} <= set(sap.columns)
+    por_llave, por_factura = {}, {}
+    if tiene_sap:
+        for i, (llave, p, f) in enumerate(zip(sap["LLAVE CONTROL"], sap["PUNTO NORMALIZADO"], sap["FACTURA EXTRAÍDA"])):
+            por_llave.setdefault(str(llave), []).append(i)
+            if pd.notna(f):
+                por_factura.setdefault(_clave_factura(p, f), []).append(i)
+
+    filas = []
+    for _, r in inc.iterrows():
+        exacta = por_llave.get(str(r.get("LLAVE CONTROL")), [])
+        otra = [i for i in por_factura.get(_clave_factura(r["PUNTO DE EMISIÓN"], r["Nº DE FACTURA"]), []) if i not in exacta]
+        idx = exacta + otra
+        m = sap.iloc[idx] if idx else sap.iloc[0:0]
+        importe = pd.to_numeric(m["IMPORTE NORMALIZADO"], errors="coerce") if idx and "IMPORTE NORMALIZADO" in m else pd.Series(dtype=float)
+        clave = m["CLAVE NORMALIZADA"].astype(str).str.strip() if idx and "CLAVE NORMALIZADA" in m else pd.Series(dtype=str)
+        tipo = m["TIPO REPORTE"].astype(str) if idx and "TIPO REPORTE" in m else pd.Series(dtype=str)
+        iva = round(float(importe[(tipo == "IVA") & (clave == "50")].abs().sum()), 2) if idx else 0.0
+        it = round(float(importe[(tipo == "IT") & (clave == "40")].abs().sum()), 2) if idx else 0.0
+        asientos = ", ".join(sorted({str(a) for a in m["Asiento contable"].dropna()})) if idx and "Asiento contable" in m else ""
+        fechas = ", ".join(sorted({pd.to_datetime(f).strftime("%d/%m/%Y") for f in m["Fe.contab."].dropna()})) \
+            if idx and "Fe.contab." in m else ""
+        if not idx:
+            pasó, que = "NO", "Nada: no pasó a SAP, como corresponde."
+        else:
+            pasó = "SÍ"
+            que = ("No debería estar en SAP: pedir su reverso o completar la factura en NETVALLE."
+                   + (" Aparece en SAP con otra fecha." if otra and not exacta else ""))
+        filas.append({
+            "PUNTO DE EMISIÓN": r["PUNTO DE EMISIÓN"], "Nº DE FACTURA": r["Nº DE FACTURA"], "FECHA": r.get("FECHA"),
+            "ESTADO": "INCOMPLETA" if str(r["ESTADO"]).strip().upper() == "I" else r["ESTADO"], "TOTAL FACTURA (A)": r.get("TOTAL FACTURA (A)"), "¿PASÓ A SAP?": pasó,
+            "IVA SAP Bs": iva or None, "IT SAP Bs": it or None, "ASIENTO SAP": asientos, "FECHA EN SAP": fechas,
+            "QUÉ HACER": que,
+        })
+    df = pd.DataFrame(filas, columns=COLUMNAS_INCOMPLETAS)
+    if not df.empty:  # primero las que pasaron a SAP
+        df = df.sort_values(["¿PASÓ A SAP?", "PUNTO DE EMISIÓN", "Nº DE FACTURA"], ascending=[False, True, True], kind="stable")
+    return df.reset_index(drop=True)
+
+
 def _ordenar(df: pd.DataFrame, visibles: list):
     vis = [c for c in visibles if c in df.columns]
     resto = [c for c in df.columns if c not in vis]
@@ -124,7 +175,7 @@ def _escribir_datos(writer, nombre, df, n_visibles, color_tab, color_enc, fijar_
     return ws, wb, envuelto
 
 
-def _hoja_resumen(writer, resultado):
+def _hoja_resumen(writer, resultado, incompletas):
     wb = writer.book
     ws = wb.add_worksheet("RESUMEN")
     writer.sheets["RESUMEN"] = ws
@@ -133,7 +184,7 @@ def _hoja_resumen(writer, resultado):
     general, exentos, ajustes = t.get("RESULTADO GENERAL"), t.get("LIBROS EXENTOS"), t.get("AJUSTES SAP NEUTRALIZADOS")
 
     ws.hide_gridlines(2)
-    ws.set_column("A:A", 50)
+    ws.set_column("A:A", 62)
     ws.set_column("B:B", 16)
     ws.set_column("C:C", 24)
     ws.set_landscape()
@@ -185,19 +236,23 @@ def _hoja_resumen(writer, resultado):
     ws.write("A7", "", f_enc_izq)
     ws.write("B7", "CANTIDAD", f_enc)
     ws.write("C7", "TOTAL Bs", f_enc)
+    num = lambda f: (_num(f["CANTIDAD"]), _num(f["TOTAL FACTURAS Bs"])) if f is not None else (None, None)
     filas = [
-        ("Facturas válidas en NETVALLE", general, False),
-        ("Con carga correcta en SAP", sap, False),
-        ("Para revisar (detalle en la hoja OBSERVACIONES)", revisar, pendientes > 0),
-        ("Libros exentos (no requieren carga)", exentos, False),
+        ("Facturas válidas en NETVALLE", *num(general), False),
+        ("Con carga correcta en SAP", *num(sap), False),
+        ("Para revisar (detalle en la hoja OBSERVACIONES)", *num(revisar), pendientes > 0),
+        ("Libros exentos (no requieren carga)", *num(exentos), False),
     ]
     if ajustes is not None and int(ajustes["CANTIDAD"] or 0) > 0:
-        filas.append(("Ajustes SAP neutralizados (original + reverso = 0)", ajustes, False))
+        filas.append(("Ajustes SAP neutralizados (original + reverso = 0)", *num(ajustes), False))
+    if len(incompletas):
+        pasaron = int((incompletas["¿PASÓ A SAP?"] == "SÍ").sum())
+        filas.append(("Facturas incompletas (no deben pasar a SAP) · hoja INCOMPLETAS", len(incompletas), None, False))
+        filas.append(("   de ellas, pasaron a SAP" if pasaron else "   de ellas, pasaron a SAP: ninguna ✔", pasaron, None, pasaron > 0))
     fila = 7
-    for etiqueta, f, rojo in filas:
+    for etiqueta, cant, total, rojo in filas:
         ws.set_row(fila, 26)
         ws.write(fila, 0, etiqueta, f_et_rojo if rojo else f_et)
-        cant, total = (_num(f["CANTIDAD"]), _num(f["TOTAL FACTURAS Bs"])) if f is not None else (None, None)
         ws.write(fila, 1, "—" if cant is None else cant, f_cant_rojo if rojo else f_cant)
         ws.write(fila, 2, "—" if total is None else total, f_bs_rojo if rojo else f_bs)
         fila += 1
@@ -205,8 +260,8 @@ def _hoja_resumen(writer, resultado):
     ws.set_row(fila + 1, 46)
     ws.merge_range(
         fila + 1, 0, fila + 1, 2,
-        "Hojas: OBSERVACIONES = lo que hay que revisar · NETVALLE = detalle por factura · "
-        "SAP = movimientos leídos de SAP. Las columnas técnicas están agrupadas y ocultas (botón + arriba de las columnas).",
+        "Hojas: OBSERVACIONES = lo que hay que revisar · INCOMPLETAS = facturas que no deben pasar a SAP · "
+        "NETVALLE = detalle por factura · SAP = movimientos leídos de SAP. Las columnas técnicas están agrupadas y ocultas (botón + arriba de las columnas).",
         f_pie,
     )
 
@@ -224,7 +279,8 @@ def escribir_excel_simple(resultado, ruta):
         ruta, engine="xlsxwriter", engine_kwargs={"options": {"strings_to_urls": False}},
         datetime_format="dd/mm/yyyy", date_format="dd/mm/yyyy",  # sin horas "00:00:00"
     ) as writer:
-        _hoja_resumen(writer, resultado)
+        incompletas = _incompletas(resultado.netvalle, resultado.sap)
+        _hoja_resumen(writer, resultado, incompletas)
 
         # ---- OBSERVACIONES
         df_obs, n_obs = _ordenar(obs, VISIBLES_OBSERVACIONES)
@@ -240,6 +296,26 @@ def escribir_excel_simple(resultado, ruta):
                            wb.add_format({"bold": True, "font_color": VERDE_T, "bg_color": VERDE_F, "font_size": 12}))
             ws.set_row(1, 30)
 
+        # ---- INCOMPLETAS (estado distinto de V/A): no deberían pasar a SAP
+        ws, wb, envuelto = _escribir_datos(writer, "INCOMPLETAS", incompletas, len(incompletas.columns), "#BF8F00", "#BF8F00")
+        cols_i = list(incompletas.columns)
+        ws.set_column(cols_i.index("ESTADO"), cols_i.index("ESTADO"), 13)
+        ws.set_column(cols_i.index("QUÉ HACER"), cols_i.index("QUÉ HACER"), 60)
+        ws.set_column(cols_i.index("ASIENTO SAP"), cols_i.index("ASIENTO SAP"), 20)
+        ws.set_column(cols_i.index("¿PASÓ A SAP?"), cols_i.index("¿PASÓ A SAP?"), 14,
+                      wb.add_format({"align": "center", "bold": True}))
+        if incompletas.empty:
+            ws.merge_range(1, 0, 1, len(cols_i) - 1, "✔ No hay facturas incompletas.",
+                           wb.add_format({"bold": True, "font_color": VERDE_T, "bg_color": VERDE_F, "font_size": 12}))
+            ws.set_row(1, 30)
+        else:
+            j = chr(ord("A") + cols_i.index("¿PASÓ A SAP?"))
+            ws.conditional_format(1, 0, len(incompletas), len(cols_i) - 1, {
+                "type": "formula", "criteria": f'=${j}2="SÍ"', "format": wb.add_format(
+                    {"bg_color": ROJO_F, "font_color": ROJO_T, "bold": True})})
+            ws.conditional_format(1, cols_i.index("¿PASÓ A SAP?"), len(incompletas), cols_i.index("¿PASÓ A SAP?"), {
+                "type": "cell", "criteria": "==", "value": '"NO"', "format": wb.add_format({"font_color": VERDE_T})})
+
         # ---- NETVALLE
         df_nv, n_nv = _ordenar(netvalle, visibles_nv)
         ws, wb, _ = _escribir_datos(writer, "NETVALLE", df_nv, n_nv, AZUL, AZUL, fijar_cols=2)
@@ -248,18 +324,16 @@ def escribir_excel_simple(resultado, ruta):
         if "RESULTADO CONTROL" in cols and ultimo:
             i = cols.index("RESULTADO CONTROL")
             col = lambda c: chr(ord("A") + c) if c < 26 else None
-            verde = wb.add_format({"bg_color": VERDE_F, "font_color": VERDE_T})
             rojo = wb.add_format({"bg_color": ROJO_F, "font_color": ROJO_T, "bold": True})
-            azul = wb.add_format({"bg_color": AZUL_F, "font_color": AZUL})
-            gris = wb.add_format({"bg_color": GRIS_F, "font_color": GRIS_T})
-            # el color de la celda sigue el texto del resultado; las filas observadas se pintan completas
+            gris = wb.add_format({"font_color": GRIS_T, "italic": True})
+            # solo se resaltan las excepciones; las 16 mil filas correctas quedan en blanco
             if "PARA REVISAR" in cols and col(cols.index("PARA REVISAR")):
                 j = col(cols.index("PARA REVISAR"))
                 ws.conditional_format(1, 0, ultimo, n_nv - 1, {
                     "type": "formula", "criteria": f'=${j}2="SÍ"', "format": rojo, "stop_if_true": True})
-            for texto, fmt in (("CORRECT", verde), ("EXENTO", azul), ("ANULADA", gris), ("INCOMPLETA", gris)):
-                ws.conditional_format(1, i, ultimo, i, {
-                    "type": "text", "criteria": "containing", "value": texto, "format": fmt})
+            for texto in ("ANULADA", "INCOMPLETA"):
+                ws.conditional_format(1, 0, ultimo, n_nv - 1, {
+                    "type": "formula", "criteria": f'=ISNUMBER(SEARCH("{texto}",${chr(ord("A") + i)}2))', "format": gris})
 
         # ---- SAP
         df_sap, n_sap = _ordenar(resultado.sap, VISIBLES_SAP)

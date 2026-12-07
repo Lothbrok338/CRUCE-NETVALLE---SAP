@@ -33,6 +33,7 @@ NETVALLE = [
     (SOUVENIR, 3008, "A", 100.0, 13.0, "ANULADA SOUVENIR - REVISAR IVA/IT"),
     (NORMAL, 4001, "I", 100.0, 13.0, "INCOMPLETA O ESTADO NO RECONOCIDO - REVISAR"),
     (NORMAL, 4002, "I", 0.0, 0.0, "INCOMPLETA O ESTADO NO RECONOCIDO - REVISAR"),  # monto 0: no se observa
+    (NORMAL, 4003, "I", 0.0, 0.0, "INCOMPLETA O ESTADO NO RECONOCIDO - REVISAR"),  # monto 0 pero PASÓ a SAP: se observa
     (NORMAL, 5001, "A", 100.0, 13.0, "ANULADA Y REVERTIDA CORRECTAMENTE"),  # reverso manual
     (NORMAL, None, "V", 100.0, 13.0, "NETVALLE SIN LLAVE COMPLETA - REVISAR"),
     # anulada en NETVALLE; SAP la registra con OTRA fecha (hallazgo 2)
@@ -91,7 +92,8 @@ def filas_sap(incluir_errores=True):
     # SAP sin NETVALLE (alerta real)
     f += [iva(n, 9002, "50", -13.0, "A9002")]
     # fila no interpretable (sin número de factura)
-    if incluir_errores:
+    if incluir_errores:  # (mismo interruptor que las incompletas: 4003 solo existe cuando se incluyen)
+        f += [iva(n, 4003, "50", -13.0, "A4003"), it(n, 4003, "40", 1.5, "T4003")]
         f += [_sap(CUENTA_IVA, n, 0, "50", -5.0, "A9999", texto="SIN REFERENCIA DE FACTURA")]
     # otra cuenta: se ignora
     f += [_sap("999999999", n, 7777, "50", -1.0, "X1")]
