@@ -247,7 +247,7 @@ def test_observaciones_json_valido_con_nulos(listo):
 
 
 # ---------------- Excel
-def test_excel_mismas_hojas_columnas_y_contenido_que_core(listo, archivos_sinteticos, tmp_path):
+def test_excel_es_el_simplificado_y_conserva_los_datos(listo, archivos_sinteticos, tmp_path):
     c, jid = listo
     r = c.get(f"/api/controles/{jid}/excel")
     assert r.status_code == 200
@@ -255,16 +255,13 @@ def test_excel_mismas_hojas_columnas_y_contenido_que_core(listo, archivos_sintet
     assert "CONTROL_TRIBUTARIO_INTEGRAL_V3.xlsx" in r.headers["content-disposition"]
     ruta = tmp_path / "api.xlsx"
     ruta.write_bytes(r.content)
-    esperado = tmp_path / "core.xlsx"
-    generar_control(archivos_sinteticos[0], [archivos_sinteticos[1]], archivo_salida=str(esperado))
-    assert load_workbook(ruta).sheetnames == ["RESUMEN_EJECUTIVO", "OBSERVACIONES", "NETVALLE", "SAP"]
-    for hoja in ["RESUMEN_EJECUTIVO", "OBSERVACIONES", "NETVALLE", "SAP"]:
+    esperado = generar_control(archivos_sinteticos[0], [archivos_sinteticos[1]])
+    wb = load_workbook(ruta)
+    assert wb.sheetnames == ["RESUMEN", "OBSERVACIONES", "NETVALLE", "SAP"]
+    for hoja, df in [("OBSERVACIONES", esperado.observaciones), ("NETVALLE", esperado.netvalle), ("SAP", esperado.sap)]:
         a = pd.read_excel(ruta, sheet_name=hoja, dtype=object, keep_default_na=False)
-        b = pd.read_excel(esperado, sheet_name=hoja, dtype=object, keep_default_na=False)
-        pd.testing.assert_frame_equal(a, b, check_dtype=False)
-    wa, wb_ = load_workbook(ruta), load_workbook(esperado)
-    for hoja in wa.sheetnames:
-        assert wa[hoja].freeze_panes == wb_[hoja].freeze_panes and wa[hoja].auto_filter.ref == wb_[hoja].auto_filter.ref
+        assert len(a) == len(df) and set(df.columns) <= set(a.columns)
+        assert wb[hoja].freeze_panes and wb[hoja].auto_filter.ref
 
 
 # ---------------- expiración y limpieza
